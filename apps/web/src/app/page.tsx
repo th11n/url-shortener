@@ -134,7 +134,7 @@ export default function Home() {
 
 			<main className="relative z-10 h-full">
 				{/* Hero Section */}
-				<section className="relative flex min-h-screen flex-col items-center justify-center overflow-hidden px-4 py-20">
+				<section className="relative flex min-h-screen flex-col items-center justify-center overflow-hidden px-4 pt-28 pb-16 sm:py-24">
 					<div className="absolute inset-0">
 						<MagicRings
 							color="#A855F7"
@@ -166,8 +166,8 @@ export default function Home() {
 						transition={{ duration: 0.8, ease: [0.16, 1, 0.3, 1] }}
 						className="container flex flex-col items-center text-center"
 					>
-						<h1 className="max-w-6xl text-balance font-thin text-6xl tracking-wide leading-32 text-foreground sm:text-7xl lg:text-8xl">
-							Shorten the gap between <br />
+						<h1 className="max-w-6xl text-balance font-thin text-4xl tracking-tight leading-[1.1] text-foreground sm:text-6xl md:text-7xl lg:text-8xl">
+							Shorten the gap between <br className="hidden sm:block" />
 							<span className="relative">
 								<span className="relative z-10">Your Vision</span>
 							</span> & Result.
@@ -183,16 +183,16 @@ export default function Home() {
 							initial={{ opacity: 0, y: 24 }}
 							animate={{ opacity: 1, y: 0 }}
 							transition={{ delay: 0.2, duration: 0.8, ease: [0.16, 1, 0.3, 1] }}
-							className="mt-14 w-full max-w-4xl"
+							className="mt-10 w-full max-w-4xl sm:mt-14"
 						>
 							<form
 								onSubmit={onSubmit}
-								className="group relative mx-auto flex w-full items-center gap-2 rounded-full border border-white/10 bg-white/[0.035] p-2 shadow-[0_24px_80px_-40px_rgba(0,0,0,0.9)] backdrop-blur-2xl transition-all duration-300 hover:border-white/20 focus-within:border-white/25"
+								className="group relative mx-auto flex w-full items-center gap-1 rounded-full border border-white/10 bg-white/[0.035] p-2 shadow-[0_24px_80px_-40px_rgba(0,0,0,0.9)] backdrop-blur-2xl transition-all duration-300 hover:border-white/20 focus-within:border-white/25"
 							>
 								<div className="pointer-events-none absolute inset-0 rounded-full bg-gradient-to-r from-white/[0.07] via-transparent to-white/[0.03]" />
 								<div className="pointer-events-none absolute inset-0 rounded-full ring-1 ring-inset ring-white/[0.04]" />
 
-								<div className="relative flex h-16 flex-1 items-center gap-4 px-5">
+								<div className="relative flex h-12 min-w-0 flex-1 items-center gap-2 px-3 sm:h-16 sm:gap-4 sm:px-5">
 									<Link2 className="h-5 w-5 shrink-0 text-white/35 transition-colors duration-300 group-focus-within:text-white/70" />
 
 									<Input
@@ -200,7 +200,7 @@ export default function Home() {
 										name="url"
 										required
 										placeholder="Paste your URL"
-										className="h-full border-0 bg-transparent! px-0 text-lg font-light tracking-tight text-white shadow-none outline-none placeholder:text-white/30 focus-visible:ring-0 focus-visible:ring-offset-0"
+										className="h-full border-0 bg-transparent! min-w-0 px-0 text-base font-light sm:text-lg tracking-tight text-white shadow-none outline-none placeholder:text-white/30 focus-visible:ring-0 focus-visible:ring-offset-0"
 									/>
 								</div>
 
@@ -208,7 +208,7 @@ export default function Home() {
 									type="submit"
 									size="lg"
 									disabled={isCreating || sessionPending}
-									className="relative h-16 rounded-full border border-white/10 bg-white text-black px-8 text-base font-medium tracking-tight shadow-none transition-all duration-300 hover:bg-white/90 hover:scale-[1.015] active:scale-[0.985] disabled:opacity-50 md:px-10"
+									className="relative h-12 shrink-0 rounded-full border border-white/10 bg-white text-black px-4 text-sm sm:h-16 sm:px-8 sm:text-base font-medium tracking-tight shadow-none transition-all duration-300 hover:bg-white/90 hover:scale-[1.015] active:scale-[0.985] disabled:opacity-50 md:px-10"
 								>
 									<span className="relative z-10 flex items-center">
 										{isCreating ? "Shortening" : "Shorten"}
@@ -225,11 +225,11 @@ export default function Home() {
 			<AnimatePresence>
 				{isAuthModalOpen && (
 					<Dialog open={isAuthModalOpen} onOpenChange={setIsAuthModalOpen}>
-						<DialogContent className="overflow-hidden border border-white/10 bg-black/55 p-0 shadow-[0_40px_120px_-40px_rgba(0,0,0,0.9)] backdrop-blur-3xl sm:max-w-[520px]">
+						<DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto border border-white/10 bg-black/55 p-0 shadow-[0_40px_120px_-40px_rgba(0,0,0,0.9)] backdrop-blur-3xl sm:max-w-[520px]">
 							<div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_top,rgba(255,255,255,0.08),transparent_45%)]" />
 							<div className="pointer-events-none absolute inset-0 ring-1 ring-inset ring-white/[0.04]" />
 
-							<div className="relative p-8 md:p-10">
+							<div className="relative p-6 sm:p-8 md:p-10">
 								<DialogHeader className="items-center text-center">
 									<div className="mb-6 flex h-14 w-14 items-center justify-center rounded-full border border-white/10 bg-white/[0.04]">
 										<Shield className="h-6 w-6 text-white/75" />
@@ -269,10 +269,10 @@ export default function Home() {
 			</AnimatePresence>
 
 			<Dialog open={isResultModalOpen} onOpenChange={setIsResultModalOpen}>
-				<DialogContent className="overflow-hidden border border-white/10 bg-black/55 p-0 shadow-[0_40px_120px_-40px_rgba(0,0,0,0.9)] backdrop-blur-3xl sm:max-w-[520px]">
+				<DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto border border-white/10 bg-black/55 p-0 shadow-[0_40px_120px_-40px_rgba(0,0,0,0.9)] backdrop-blur-3xl sm:max-w-[520px]">
 					<div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_top,rgba(255,255,255,0.08),transparent_45%)]" />
 					<div className="pointer-events-none absolute inset-0 ring-1 ring-inset ring-white/[0.04]" />
-					<div className="relative p-8 md:p-10">
+					<div className="relative p-6 sm:p-8 md:p-10">
 
 						<DialogHeader className="items-center text-center">
 							<div className="mb-6 flex h-14 w-14 items-center justify-center rounded-full border border-white/10 bg-white/[0.04]">

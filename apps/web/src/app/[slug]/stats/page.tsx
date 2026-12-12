@@ -175,7 +175,7 @@ export default function LinkStatsPage({
 							Back to Dashboard
 						</Link>
 						<div className="space-y-1">
-							<div className="flex items-center gap-3">
+							<div className="flex flex-wrap items-center gap-3">
 								<h1 className="font-light text-4xl text-white tracking-tight md:text-5xl">
 									Link Analytics
 								</h1>
@@ -192,7 +192,7 @@ export default function LinkStatsPage({
 							</p>
 						</div>
 					</div>
-					<div className="flex items-center gap-3">
+					<div className="flex flex-wrap items-center gap-3">
 						<Button
 							variant="outline"
 							className="rounded-full border-white/15 bg-transparent font-medium text-white/80"
@@ -258,7 +258,7 @@ export default function LinkStatsPage({
 				>
 					<Card className={glassCard}>
 						<CardHeader>
-							<div className="flex items-center justify-between">
+							<div className="flex flex-wrap items-start justify-between gap-4">
 								<div>
 									<CardTitle className="font-light text-white text-xl tracking-tight">
 										Click Activity
@@ -280,7 +280,7 @@ export default function LinkStatsPage({
 							</div>
 						</CardHeader>
 						<CardContent className="pt-4">
-							<div className="h-[400px] w-full">
+							<div className="h-[280px] w-full sm:h-[400px]">
 								<ResponsiveContainer width="100%" height="100%">
 									<AreaChart data={timeseries}>
 										<defs>

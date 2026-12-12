@@ -82,7 +82,7 @@ export default function DashboardPage() {
 	return (
 		<div
 			ref={containerRef}
-			className="relative min-h-screen bg-background px-4 pt-40 pb-20 font-geist-sans selection:bg-primary/20 selection:text-primary before:absolute before:top-0 before:left-0 before:z-10 before:h-full before:w-full before:pointer-events-none before:opacity-[0.02] before:content-[''] before:bg-[url('https://www.ui-layouts.com/noise.gif')] md:px-8"
+			className="relative min-h-screen bg-background px-4 pt-24 pb-16 md:pt-40 md:pb-20 font-geist-sans selection:bg-primary/20 selection:text-primary before:absolute before:top-0 before:left-0 before:z-10 before:h-full before:w-full before:pointer-events-none before:opacity-[0.02] before:content-[''] before:bg-[url('https://www.ui-layouts.com/noise.gif')] md:px-8"
 		>
 			<StripedPattern className="text-white/10" />
 			<div className="absolute inset-0">
@@ -111,10 +111,10 @@ export default function DashboardPage() {
 				/>
 			</div>
 
-			<div className="relative z-20 mx-auto max-w-7xl space-y-16">
+			<div className="relative z-20 mx-auto max-w-7xl space-y-10 md:space-y-16">
 				<header className="dash-card flex flex-col gap-8 md:flex-row md:items-end md:justify-between">
 					<div className="space-y-2">
-						<h1 className="font-outfit text-5xl leading-none tracking-tight text-white font-light md:text-7xl">Dashboard</h1>
+						<h1 className="font-outfit text-4xl leading-none sm:text-5xl tracking-tight text-white font-light md:text-7xl">Dashboard</h1>
 						<p className="text-lg font-light text-white/55">
 							Welcome, <span className="text-white/90">{session.user.name}</span>.
 						</p>
@@ -170,10 +170,10 @@ export default function DashboardPage() {
 			</div>
 
 			<Dialog open={isCreateOpen} onOpenChange={setIsCreateOpen}>
-				<DialogContent className="overflow-hidden border border-white/10 bg-black/55 p-0 shadow-[0_40px_120px_-40px_rgba(0,0,0,0.9)] backdrop-blur-3xl sm:max-w-[520px]">
+				<DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto border border-white/10 bg-black/55 p-0 shadow-[0_40px_120px_-40px_rgba(0,0,0,0.9)] backdrop-blur-3xl sm:max-w-[520px]">
 					<div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_top,rgba(255,255,255,0.08),transparent_45%)]" />
 					<div className="pointer-events-none absolute inset-0 ring-1 ring-inset ring-white/[0.04]" />
-					<div className="relative p-8 md:p-10">
+					<div className="relative p-6 sm:p-8 md:p-10">
 						<DialogHeader className="text-left">
 							<DialogTitle className="text-3xl font-light tracking-tight text-white">Create Link</DialogTitle>
 							<DialogDescription className="pt-2 text-sm font-light text-white/45">
@@ -196,7 +196,7 @@ export default function DashboardPage() {
 							/>
 
 							{createdShortUrl && (
-								<div className="rounded-xl border border-white/10 bg-white/[0.03] p-3 text-sm text-white/80">
+								<div className="break-all rounded-xl border border-white/10 bg-white/[0.03] p-3 text-sm text-white/80">
 									Created: {process.env.NEXT_PUBLIC_BASE_URL}/{createdShortUrl}
 								</div>
 							)}
