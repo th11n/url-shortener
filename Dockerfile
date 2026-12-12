@@ -8,7 +8,17 @@ COPY packages ./packages
 RUN bun install --frozen-lockfile
 
 
-FROM oven/bun:1.3.3 AS builder
+FROM --platform=$BUILDPLATFORM oven/bun:1.3.3 AS build-deps
+WORKDIR /app
+
+COPY package.json bun.lock turbo.json tsconfig.json biome.json ./
+COPY apps ./apps
+COPY packages ./packages
+
+RUN bun install --frozen-lockfile
+
+
+FROM --platform=$BUILDPLATFORM oven/bun:1.3.3 AS builder
 WORKDIR /app
 
 ENV NODE_ENV=production
@@ -21,7 +31,7 @@ ENV NEXT_PUBLIC_SERVER_URL=${NEXT_PUBLIC_SERVER_URL}
 ENV NEXT_PUBLIC_BASE_URL=${NEXT_PUBLIC_BASE_URL}
 ENV NEXT_PUBLIC_ANALYTICS_URL=${NEXT_PUBLIC_ANALYTICS_URL}
 
-COPY --from=deps /app ./
+COPY --from=build-deps /app ./
 RUN bun run --cwd apps/web build
 
 
