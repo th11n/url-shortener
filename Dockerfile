@@ -18,7 +18,7 @@ COPY packages ./packages
 RUN bun install --frozen-lockfile
 
 
-FROM --platform=$BUILDPLATFORM oven/bun:1.3.3 AS builder
+FROM --platform=$BUILDPLATFORM node:22-bookworm AS builder
 WORKDIR /app
 
 ENV NODE_ENV=production
@@ -32,7 +32,7 @@ ENV NEXT_PUBLIC_BASE_URL=${NEXT_PUBLIC_BASE_URL}
 ENV NEXT_PUBLIC_ANALYTICS_URL=${NEXT_PUBLIC_ANALYTICS_URL}
 
 COPY --from=build-deps /app ./
-RUN bun run --cwd apps/web build
+RUN node apps/web/node_modules/next/dist/bin/next build apps/web
 
 
 FROM oven/bun:1.3.3 AS runner
