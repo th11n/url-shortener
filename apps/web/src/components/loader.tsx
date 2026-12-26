@@ -1,20 +1,20 @@
-import { Loader2 } from "lucide-react";
+"use client";
+
+import { Mascot } from "@/components/mascot";
 
 export default function Loader({
-	label = "Loading...",
+	label = "Loading…",
 	fullScreen = false,
 }: {
 	label?: string;
 	fullScreen?: boolean;
 }) {
 	return (
-		<div className={`${fullScreen ? "min-h-screen" : "h-full pt-8"} flex items-center justify-center`}>
-			<div className="flex flex-col items-center gap-4">
-				<div className="flex h-12 w-12 items-center justify-center rounded-full border border-white/10 bg-white/[0.04]">
-					<Loader2 className="h-5 w-5 animate-spin text-white/75" />
-				</div>
-				<p className="text-sm font-light text-white/55">{label}</p>
-			</div>
-		</div>
+		<output
+			className={`${fullScreen ? "min-h-dvh" : "py-24"} flex flex-col items-center justify-center gap-3 px-4`}
+		>
+			<Mascot mood="thinking" gaze={{ x: -0.5, y: -0.7 }} className="w-24" />
+			<p className="text-[15px] text-muted-foreground">{label}</p>
+		</output>
 	);
 }
