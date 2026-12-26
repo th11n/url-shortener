@@ -1,42 +1,46 @@
 "use client";
 
-import { Badge } from "@url-shortener/ui/components/badge";
-import { Button } from "@url-shortener/ui/components/button";
-import {
-	Card,
-	CardContent,
-	CardDescription,
-	CardHeader,
-	CardTitle,
-} from "@url-shortener/ui/components/card";
 import { motion } from "framer-motion";
-import {
-	Activity,
-	ArrowLeft,
-	Chrome,
-	Clock,
-	Globe,
-	MousePointer2,
-	Smartphone,
-	Users,
-} from "lucide-react";
+import { ArrowLeft, Check, Copy, ExternalLink } from "lucide-react";
 import Link from "next/link";
-import { use, useEffect, useState } from "react";
+import { use, useCallback, useEffect, useState } from "react";
 import {
 	Area,
 	AreaChart,
-	Bar,
-	BarChart,
 	CartesianGrid,
 	ResponsiveContainer,
 	Tooltip,
 	XAxis,
 	YAxis,
 } from "recharts";
+import Header from "@/components/header";
 import Loader from "@/components/loader";
-import MagicRings from "@/components/rings";
-import { StripedPattern } from "@/components/strips";
+import { Mascot, SpeechBubble } from "@/components/mascot";
+import {
+	copyText,
+	errorMessage,
+	prettyDestination,
+	prettyShortLink,
+	shortLink,
+	timeAgo,
+} from "@/lib/links";
 import { analyticsOrpc } from "@/lib/orpc-client";
+
+type Analytics = {
+	link: {
+		shortUrl: string;
+		destinationUrl: string;
+		createdAt: string | number | Date;
+	};
+	metrics: { totalClicks: number; uniqueVisitors: number; avgHourly?: number };
+	timeseries: Array<{ day: string; clicks: number; visitors: number }>;
+	topCountries: Array<{ country: string | null; count: number }>;
+	devices: Array<{ device: string | null; count: number }>;
+	browsers: Array<{ browser: string | null; count: number }>;
+};
+
+const CLICKS = "var(--chart-1)";
+const VISITORS = "var(--chart-2)";
 
 export default function LinkStatsPage({
 	params,
@@ -44,299 +48,199 @@ export default function LinkStatsPage({
 	params: Promise<{ slug: string }>;
 }) {
 	const { slug } = use(params);
-	const [data, setData] = useState<any>(null);
+	const [data, setData] = useState<Analytics | null>(null);
 	const [loading, setLoading] = useState(true);
 	const [error, setError] = useState<string | null>(null);
+	const [copied, setCopied] = useState(false);
 
-	useEffect(() => {
-		async function fetchData() {
-			try {
-				const res = await analyticsOrpc.getLinkAnalytics({
-					id: slug,
-					days: 30,
-				});
-				setData(res);
-			} catch (err: any) {
-				console.error(err);
-				setError(
-					err.message ||
-						"Failed to load analytics. You might need to be logged in.",
-				);
-			} finally {
-				setLoading(false);
-			}
+	const load = useCallback(async () => {
+		try {
+			const res = await analyticsOrpc.getLinkAnalytics({ id: slug, days: 30 });
+			setData(res as unknown as Analytics);
+			setError(null);
+		} catch (err) {
+			setError(
+				errorMessage(
+					err,
+					"I couldn't load stats for this link. You might need to log in.",
+				),
+			);
+		} finally {
+			setLoading(false);
 		}
-		fetchData();
 	}, [slug]);
 
-	if (loading) {
-		return (
-			<div className="relative min-h-screen bg-background selection:bg-primary/20 selection:text-primary before:pointer-events-none before:absolute before:top-0 before:left-0 before:z-10 before:h-full before:w-full before:bg-[url('https://www.ui-layouts.com/noise.gif')] before:opacity-[0.02] before:content-['']">
-				<StripedPattern className="text-white/10" />
-				<div className="absolute inset-0">
-					<MagicRings
-						color="#A855F7"
-						colorTwo="#6366F1"
-						ringCount={3}
-						speed={1}
-						attenuation={10}
-						lineThickness={2}
-						baseRadius={0.65}
-						radiusStep={0.1}
-						scaleRate={0.1}
-						opacity={1}
-						blur={0}
-						noiseAmount={0.1}
-						rotation={0}
-						ringGap={1.5}
-						fadeIn={0.7}
-						fadeOut={0.5}
-						followMouse={false}
-						mouseInfluence={0}
-						hoverScale={1}
-						parallax={0}
-						clickBurst={false}
-					/>
-				</div>
-				<div className="relative z-20">
-					<Loader fullScreen label="Analyzing link data..." />
-				</div>
-			</div>
-		);
-	}
+	useEffect(() => {
+		load();
+		const controller = new AbortController();
+		(async () => {
+			try {
+				const gen = await analyticsOrpc.onLinkAnalytics(
+					{ id: slug },
+					{ signal: controller.signal },
+				);
+				for await (const evt of gen as AsyncIterable<{ type?: string }>) {
+					if (evt?.type === "subscription_ready" || evt?.type === "heartbeat")
+						continue;
+					load();
+				}
+			} catch {}
+		})();
+		return () => controller.abort();
+	}, [slug, load]);
+
+	if (loading) return <Loader fullScreen label="Counting clicks…" />;
 
 	if (error || !data) {
 		return (
-			<div className="flex min-h-screen flex-col items-center justify-center bg-background p-4 text-center">
-				<div className="mb-6 rounded-3xl bg-destructive/10 p-6 text-destructive">
-					<Activity className="h-12 w-12" />
-				</div>
-				<h1 className="font-bold text-3xl tracking-tight">Access Denied</h1>
-				<p className="mt-2 max-w-md font-medium text-muted-foreground">
-					{error ||
-						"We couldn't find analytics for this link or you don't have permission to view them."}
-				</p>
-				<Button asChild className="mt-8 rounded-2xl px-8" size="lg">
-					<Link href="/dashboard">Back to Dashboard</Link>
-				</Button>
+			<div className="min-h-dvh">
+				<Header />
+				<main className="flex flex-col items-center px-4 pt-16 text-center">
+					<SpeechBubble messageKey="err" tail="bottom" className="max-w-sm">
+						{error ?? "I couldn't find this link."}
+					</SpeechBubble>
+					<Mascot mood="sad" className="mt-3 w-28" />
+					<Link
+						href="/dashboard"
+						className="mt-6 flex h-11 items-center rounded-full bg-primary px-5 font-medium text-primary-foreground text-sm hover:bg-primary/90"
+					>
+						Back to my links
+					</Link>
+				</main>
 			</div>
 		);
 	}
 
-	const { metrics, timeseries, topCountries, devices, browsers, link } = data;
-	const glassCard =
-		"border border-white/10 bg-black/55 backdrop-blur-3xl shadow-[0_30px_100px_-45px_rgba(0,0,0,0.95)]";
-	const chartClicksColor = "oklch(var(--primary))";
-	const chartVisitorsColor = "#60a5fa";
-	const totalClicks = Math.max(1, Number(metrics.totalClicks || 0));
+	const { link, metrics, timeseries, topCountries, devices, browsers } = data;
+	const total = Number(metrics.totalClicks || 0);
+	const noClicks = total === 0;
 
 	return (
-		<div className="relative min-h-screen bg-background p-4 selection:bg-primary/20 selection:text-primary before:pointer-events-none before:absolute before:top-0 before:left-0 before:z-10 before:h-full before:w-full before:bg-[url('https://www.ui-layouts.com/noise.gif')] before:opacity-[0.02] before:content-[''] md:p-8">
-			<StripedPattern className="text-white/10" />
-			<div className="absolute inset-0">
-				<MagicRings
-					color="#A855F7"
-					colorTwo="#6366F1"
-					ringCount={3}
-					speed={1}
-					attenuation={10}
-					lineThickness={2}
-					baseRadius={0.65}
-					radiusStep={0.1}
-					scaleRate={0.1}
-					opacity={1}
-					blur={0}
-					noiseAmount={0.1}
-					rotation={0}
-					ringGap={1.5}
-					fadeIn={0.7}
-					fadeOut={0.5}
-					followMouse={false}
-					mouseInfluence={0}
-					hoverScale={1}
-					parallax={0}
-					clickBurst={false}
-				/>
-			</div>
-
-			<div className="relative z-20 mx-auto max-w-7xl space-y-10">
-				{/* Navigation & Title */}
-				<motion.div
-					initial={{ opacity: 0, x: -20 }}
-					animate={{ opacity: 1, x: 0 }}
-					className="flex flex-col gap-6 md:flex-row md:items-end md:justify-between"
+		<div className="min-h-dvh">
+			<Header />
+			<main className="mx-auto max-w-5xl space-y-6 px-4 pt-6 pb-20 sm:px-6 sm:pt-8">
+				<Link
+					href="/dashboard"
+					className="-ml-2 inline-flex h-9 items-center gap-1.5 rounded-full ps-2 pe-3 font-medium text-[14px] text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
 				>
-					<div className="space-y-4">
-						<Link
-							href="/dashboard"
-							className="inline-flex items-center gap-2 font-medium text-sm text-white/55 transition-colors hover:text-white/85"
+					<ArrowLeft size={16} strokeWidth={2} absoluteStrokeWidth />
+					My links
+				</Link>
+
+				<div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+					<div className="min-w-0">
+						<h1 className="truncate font-display font-semibold text-[30px] tracking-tight sm:text-[36px]">
+							{prettyShortLink(link.shortUrl)}
+						</h1>
+						<p className="truncate text-[15px] text-muted-foreground">
+							Goes to {prettyDestination(link.destinationUrl)} · created{" "}
+							{timeAgo(link.createdAt)}
+						</p>
+					</div>
+					<div className="flex shrink-0 gap-2">
+						<button
+							type="button"
+							onClick={async () => {
+								if (await copyText(shortLink(link.shortUrl))) {
+									setCopied(true);
+									setTimeout(() => setCopied(false), 1800);
+								}
+							}}
+							className="flex h-11 items-center gap-2 rounded-full bg-brand ps-4 pe-[18px] font-display font-semibold text-[15px] text-brand-foreground transition-colors hover:bg-brand-strong"
 						>
-							<ArrowLeft className="h-4 w-4" />
-							Back to Dashboard
-						</Link>
-						<div className="space-y-1">
-							<div className="flex flex-wrap items-center gap-3">
-								<h1 className="font-light text-4xl text-white tracking-tight md:text-5xl">
-									Link Analytics
-								</h1>
-								<Badge
-									variant="outline"
-									className="h-7 border-white/15 bg-white/[0.03] text-white/80"
-								>
-									/{slug}
-								</Badge>
-							</div>
-							<p className="max-w-2xl truncate font-light text-white/45">
-								Tracking performance for:{" "}
-								<span className="text-white/80">{link.destinationUrl}</span>
+							{copied ? (
+								<Check size={16} strokeWidth={2.5} absoluteStrokeWidth />
+							) : (
+								<Copy size={16} strokeWidth={2.5} absoluteStrokeWidth />
+							)}
+							{copied ? "Copied!" : "Copy link"}
+						</button>
+						<a
+							href={link.destinationUrl}
+							target="_blank"
+							rel="noreferrer"
+							className="surface surface-hover flex h-11 items-center gap-2 rounded-full bg-card ps-4 pe-[18px] font-medium text-[15px]"
+						>
+							Open
+							<ExternalLink size={16} strokeWidth={2} absoluteStrokeWidth />
+						</a>
+					</div>
+				</div>
+
+				<dl className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+					<Tile
+						label="Clicks · last 30 days"
+						value={total.toLocaleString()}
+						dot={CLICKS}
+					/>
+					<Tile
+						label="Unique visitors"
+						value={Number(metrics.uniqueVisitors || 0).toLocaleString()}
+						dot={VISITORS}
+					/>
+					<Tile label="Average per day" value={(total / 30).toFixed(1)} />
+				</dl>
+
+				{noClicks ? (
+					<div className="surface flex flex-col items-center gap-4 rounded-[24px] bg-card px-6 py-12 text-center sm:flex-row sm:text-left">
+						<Mascot mood="curious" className="w-24 shrink-0" />
+						<div>
+							<p className="font-display font-semibold text-[20px] tracking-tight">
+								No clicks yet
+							</p>
+							<p className="mt-1 max-w-md text-[15px] text-muted-foreground">
+								Share your link and I'll count every click right here, live.
+								This page updates on its own.
 							</p>
 						</div>
 					</div>
-					<div className="flex flex-wrap items-center gap-3">
-						<Button
-							variant="outline"
-							className="rounded-full border-white/15 bg-transparent font-medium text-white/80"
-						>
-							Last 30 Days
-						</Button>
-						<Button className="rounded-full border border-white/10 bg-white font-medium text-black hover:bg-white/90">
-							Download Report
-						</Button>
-					</div>
-				</motion.div>
-
-				{/* Primary Stats */}
-				<div className="grid grid-cols-1 gap-6 md:grid-cols-3">
-					{[
-						{
-							label: "Total Clicks",
-							value: metrics.totalClicks,
-							icon: MousePointer2,
-							color: "text-primary",
-						},
-						{
-							label: "Unique Visitors",
-							value: metrics.uniqueVisitors,
-							icon: Users,
-							color: "text-blue-500",
-						},
-						{
-							label: "Avg. Daily",
-							value: (metrics.totalClicks / 30).toFixed(1),
-							icon: Activity,
-							color: "text-emerald-500",
-						},
-					].map((stat, i) => (
-						<motion.div
-							key={stat.label}
-							initial={{ opacity: 0, y: 20 }}
-							animate={{ opacity: 1, y: 0 }}
-							transition={{ delay: i * 0.1 }}
-						>
-							<Card className={glassCard}>
-								<CardHeader className="flex flex-row items-center justify-between pb-2">
-									<CardTitle className="font-medium text-sm text-white/45 uppercase tracking-widest">
-										{stat.label}
-									</CardTitle>
-									<stat.icon className={`h-5 w-5 ${stat.color}`} />
-								</CardHeader>
-								<CardContent>
-									<div className="font-light text-4xl text-white tracking-tight">
-										{stat.value}
-									</div>
-								</CardContent>
-							</Card>
-						</motion.div>
-					))}
-				</div>
-
-				{/* Main Chart */}
-				<motion.div
-					initial={{ opacity: 0, y: 20 }}
-					animate={{ opacity: 1, y: 0 }}
-					transition={{ delay: 0.3 }}
-				>
-					<Card className={glassCard}>
-						<CardHeader>
-							<div className="flex flex-wrap items-start justify-between gap-4">
-								<div>
-									<CardTitle className="font-light text-white text-xl tracking-tight">
-										Click Activity
-									</CardTitle>
-									<CardDescription className="font-light text-white/45">
-										Engagement trend over the last 30 days
-									</CardDescription>
-								</div>
-								<div className="flex items-center gap-4 font-medium text-white/45 text-xs uppercase tracking-widest">
-									<div className="flex items-center gap-1.5">
-										<div className="h-2 w-2 rounded-full bg-primary" />
-										Clicks
-									</div>
-									<div className="flex items-center gap-1.5">
-										<div className="h-2 w-2 rounded-full bg-blue-500" />
-										Visitors
-									</div>
+				) : (
+					<>
+						<section className="surface rounded-[24px] bg-card p-5 sm:p-6">
+							<div className="flex flex-wrap items-center justify-between gap-3">
+								<h2 className="font-display font-semibold text-[18px] tracking-tight">
+									Clicks over time
+								</h2>
+								<div className="flex items-center gap-4 text-[13px] text-muted-foreground">
+									<Legend color={CLICKS} label="Clicks" />
+									<Legend color={VISITORS} label="Visitors" />
 								</div>
 							</div>
-						</CardHeader>
-						<CardContent className="pt-4">
-							<div className="h-[280px] w-full sm:h-[400px]">
+							<div className="mt-4 h-[260px] w-full sm:h-[320px]">
 								<ResponsiveContainer width="100%" height="100%">
-									<AreaChart data={timeseries}>
+									<AreaChart
+										data={timeseries}
+										margin={{ top: 8, right: 8, left: -18, bottom: 0 }}
+									>
 										<defs>
 											<linearGradient
-												id="colorClicks"
+												id="fillClicks"
 												x1="0"
 												y1="0"
 												x2="0"
 												y2="1"
 											>
 												<stop
-													offset="5%"
-													stopColor={chartClicksColor}
-													stopOpacity={0.35}
+													offset="0%"
+													stopColor={CLICKS}
+													stopOpacity={0.3}
 												/>
 												<stop
-													offset="95%"
-													stopColor={chartClicksColor}
-													stopOpacity={0}
-												/>
-											</linearGradient>
-											<linearGradient
-												id="colorVisitors"
-												x1="0"
-												y1="0"
-												x2="0"
-												y2="1"
-											>
-												<stop
-													offset="5%"
-													stopColor={chartVisitorsColor}
-													stopOpacity={0.35}
-												/>
-												<stop
-													offset="95%"
-													stopColor={chartVisitorsColor}
+													offset="100%"
+													stopColor={CLICKS}
 													stopOpacity={0}
 												/>
 											</linearGradient>
 										</defs>
-										<CartesianGrid
-											strokeDasharray="3 3"
-											vertical={false}
-											stroke="rgba(255,255,255,0.08)"
-										/>
+										<CartesianGrid vertical={false} stroke="var(--border)" />
 										<XAxis
 											dataKey="day"
 											axisLine={false}
 											tickLine={false}
-											tick={{
-												fill: "rgba(255,255,255,0.5)",
-												fontSize: 12,
-												fontWeight: 500,
-											}}
-											tickFormatter={(str) =>
-												new Date(str).toLocaleDateString(undefined, {
+											minTickGap={28}
+											tick={{ fill: "var(--muted-foreground)", fontSize: 12 }}
+											tickFormatter={(d) =>
+												new Date(d).toLocaleDateString(undefined, {
 													day: "numeric",
 													month: "short",
 												})
@@ -345,170 +249,166 @@ export default function LinkStatsPage({
 										<YAxis
 											axisLine={false}
 											tickLine={false}
-											tick={{
-												fill: "rgba(255,255,255,0.5)",
-												fontSize: 12,
-												fontWeight: 500,
-											}}
+											allowDecimals={false}
+											tick={{ fill: "var(--muted-foreground)", fontSize: 12 }}
 										/>
 										<Tooltip
+											cursor={{ stroke: "var(--border)" }}
 											contentStyle={{
-												backgroundColor: "rgba(5,5,5,0.88)",
-												borderColor: "rgba(255,255,255,0.15)",
-												borderRadius: "16px",
-												boxShadow: "0 20px 30px -10px rgba(0,0,0,0.6)",
-												padding: "12px 16px",
+												background: "var(--card)",
+												border: "1px solid transparent",
+												borderRadius: 14,
+												boxShadow: "var(--shadow-raised)",
+												padding: "10px 14px",
+												fontSize: 13,
 											}}
-											itemStyle={{
-												fontWeight: 600,
-												fontSize: "13px",
-												color: "rgba(255,255,255,0.9)",
-											}}
-											labelStyle={{
-												marginBottom: "4px",
-												fontWeight: 500,
-												color: "rgba(255,255,255,0.6)",
-											}}
-											labelFormatter={(str) =>
-												new Date(str).toLocaleDateString(undefined, {
-													dateStyle: "full",
+											labelFormatter={(d) =>
+												new Date(d).toLocaleDateString(undefined, {
+													dateStyle: "medium",
 												})
 											}
 										/>
 										<Area
 											type="monotone"
+											name="Clicks"
 											dataKey="clicks"
-											stroke={chartClicksColor}
+											stroke={CLICKS}
 											strokeWidth={2.5}
-											fillOpacity={1}
-											fill="url(#colorClicks)"
+											fill="url(#fillClicks)"
 										/>
 										<Area
 											type="monotone"
+											name="Visitors"
 											dataKey="visitors"
-											stroke={chartVisitorsColor}
-											strokeWidth={2.5}
-											fillOpacity={1}
-											fill="url(#colorVisitors)"
+											stroke={VISITORS}
+											strokeWidth={2}
+											fill="transparent"
 										/>
 									</AreaChart>
 								</ResponsiveContainer>
 							</div>
-						</CardContent>
-					</Card>
-				</motion.div>
+						</section>
 
-				{/* Breakdown Grids */}
-				<div className="grid grid-cols-1 gap-6 md:grid-cols-3">
-					{/* Top Countries */}
-					<motion.div
-						initial={{ opacity: 0, y: 20 }}
-						animate={{ opacity: 1, y: 0 }}
-						transition={{ delay: 0.4 }}
-					>
-						<Card className={`h-full ${glassCard}`}>
-							<CardHeader>
-								<CardTitle className="flex items-center gap-2 font-light text-lg text-white">
-									<Globe className="h-5 w-5 text-blue-500" />
-									Top Locations
-								</CardTitle>
-							</CardHeader>
-							<CardContent className="space-y-4">
-								{topCountries.map((c: any) => (
-									<div key={c.country} className="space-y-1.5">
-										<div className="flex items-center justify-between font-medium text-sm text-white/85">
-											<span>{c.country}</span>
-											<span className="text-primary tabular-nums">
-												{c.count}
-											</span>
-										</div>
-										<div className="h-2 w-full overflow-hidden rounded-full bg-muted/50">
-											<motion.div
-												initial={{ width: 0 }}
-												animate={{ width: `${(c.count / totalClicks) * 100}%` }}
-												transition={{ duration: 1, ease: "easeOut" }}
-												className="h-full bg-blue-500"
-											/>
-										</div>
-									</div>
-								))}
-							</CardContent>
-						</Card>
-					</motion.div>
-
-					{/* Devices */}
-					<motion.div
-						initial={{ opacity: 0, y: 20 }}
-						animate={{ opacity: 1, y: 0 }}
-						transition={{ delay: 0.5 }}
-					>
-						<Card className={`h-full ${glassCard}`}>
-							<CardHeader>
-								<CardTitle className="flex items-center gap-2 font-light text-lg text-white">
-									<Smartphone className="h-5 w-5 text-primary" />
-									Device Distribution
-								</CardTitle>
-							</CardHeader>
-							<CardContent className="space-y-4">
-								{devices.map((d: any) => (
-									<div key={d.device} className="space-y-1.5">
-										<div className="flex items-center justify-between font-medium text-sm text-white/85">
-											<span className="capitalize">{d.device}</span>
-											<span className="text-primary tabular-nums">
-												{d.count}
-											</span>
-										</div>
-										<div className="h-2 w-full overflow-hidden rounded-full bg-muted/50">
-											<motion.div
-												initial={{ width: 0 }}
-												animate={{ width: `${(d.count / totalClicks) * 100}%` }}
-												transition={{ duration: 1, ease: "easeOut" }}
-												className="h-full bg-primary"
-											/>
-										</div>
-									</div>
-								))}
-							</CardContent>
-						</Card>
-					</motion.div>
-
-					{/* Browsers */}
-					<motion.div
-						initial={{ opacity: 0, y: 20 }}
-						animate={{ opacity: 1, y: 0 }}
-						transition={{ delay: 0.6 }}
-					>
-						<Card className={`h-full ${glassCard}`}>
-							<CardHeader>
-								<CardTitle className="flex items-center gap-2 font-light text-lg text-white">
-									<Chrome className="h-5 w-5 text-amber-500" />
-									Top Browsers
-								</CardTitle>
-							</CardHeader>
-							<CardContent className="space-y-4">
-								{browsers.map((b: any) => (
-									<div key={b.browser} className="space-y-1.5">
-										<div className="flex items-center justify-between font-medium text-sm text-white/85">
-											<span>{b.browser}</span>
-											<span className="text-primary tabular-nums">
-												{b.count}
-											</span>
-										</div>
-										<div className="h-2 w-full overflow-hidden rounded-full bg-muted/50">
-											<motion.div
-												initial={{ width: 0 }}
-												animate={{ width: `${(b.count / totalClicks) * 100}%` }}
-												transition={{ duration: 1, ease: "easeOut" }}
-												className="h-full bg-amber-500"
-											/>
-										</div>
-									</div>
-								))}
-							</CardContent>
-						</Card>
-					</motion.div>
-				</div>
-			</div>
+						<div className="grid gap-3 md:grid-cols-3">
+							<Breakdown
+								title="Countries"
+								rows={topCountries.map((c) => ({
+									label: c.country || "Unknown",
+									count: c.count,
+								}))}
+								total={total}
+								color="var(--chart-1)"
+							/>
+							<Breakdown
+								title="Devices"
+								rows={devices.map((d) => ({
+									label: d.device || "Unknown",
+									count: d.count,
+								}))}
+								total={total}
+								color="var(--chart-2)"
+								capitalize
+							/>
+							<Breakdown
+								title="Browsers"
+								rows={browsers.map((b) => ({
+									label: b.browser || "Unknown",
+									count: b.count,
+								}))}
+								total={total}
+								color="var(--chart-3)"
+							/>
+						</div>
+					</>
+				)}
+			</main>
 		</div>
+	);
+}
+
+function Tile({
+	label,
+	value,
+	dot,
+}: {
+	label: string;
+	value: string;
+	dot?: string;
+}) {
+	return (
+		<div className="surface rounded-[20px] bg-card px-5 py-4">
+			<dt className="flex items-center gap-2 text-[13px] text-muted-foreground">
+				{dot && (
+					<span className="size-2 rounded-full" style={{ background: dot }} />
+				)}
+				{label}
+			</dt>
+			<dd className="mt-1 font-display font-semibold text-[30px] tabular-nums tracking-tight">
+				{value}
+			</dd>
+		</div>
+	);
+}
+
+function Legend({ color, label }: { color: string; label: string }) {
+	return (
+		<span className="flex items-center gap-1.5">
+			<span className="h-2 w-3 rounded-full" style={{ background: color }} />
+			{label}
+		</span>
+	);
+}
+
+function Breakdown({
+	title,
+	rows,
+	total,
+	color,
+	capitalize,
+}: {
+	title: string;
+	rows: { label: string; count: number }[];
+	total: number;
+	color: string;
+	capitalize?: boolean;
+}) {
+	return (
+		<section className="surface rounded-[24px] bg-card p-5">
+			<h2 className="font-display font-semibold text-[17px] tracking-tight">
+				{title}
+			</h2>
+			{rows.length === 0 ? (
+				<p className="mt-4 text-[14px] text-muted-foreground">No data yet.</p>
+			) : (
+				<ul className="mt-4 space-y-3">
+					{rows.slice(0, 6).map((r) => {
+						const pct = Math.round((r.count / Math.max(total, 1)) * 100);
+						return (
+							<li key={r.label}>
+								<div className="flex items-baseline justify-between gap-3 text-[14px]">
+									<span
+										className={capitalize ? "truncate capitalize" : "truncate"}
+									>
+										{r.label}
+									</span>
+									<span className="shrink-0 text-muted-foreground tabular-nums">
+										{r.count.toLocaleString()} · {pct}%
+									</span>
+								</div>
+								<div className="mt-1.5 h-2 overflow-hidden rounded-full bg-muted">
+									<motion.div
+										initial={{ width: 0 }}
+										animate={{ width: `${pct}%` }}
+										transition={{ duration: 0.8, ease: [0.2, 0.8, 0.2, 1] }}
+										className="h-full rounded-full"
+										style={{ background: color }}
+									/>
+								</div>
+							</li>
+						);
+					})}
+				</ul>
+			)}
+		</section>
 	);
 }

@@ -1,217 +1,355 @@
 "use client";
 
-import { useGSAP } from "@gsap/react";
-import { Button } from "@url-shortener/ui/components/button";
-import { Card, CardContent } from "@url-shortener/ui/components/card";
-import {
-	Dialog,
-	DialogContent,
-	DialogHeader,
-	DialogTitle,
-	DialogDescription,
-} from "@url-shortener/ui/components/dialog";
-import { Input } from "@url-shortener/ui/components/input";
-import gsap from "gsap";
-import { Activity, Layers, Link2, MousePointerClick, Plus, TrendingUp } from "lucide-react";
-import { redirect } from "next/navigation";
-import { useRef, useState, type FormEvent } from "react";
+import { AnimatePresence, motion } from "framer-motion";
+import { ArrowRight, Link2, Loader2, Sparkles } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
-import LinksTable from "@/components/links-table";
-import MagicRings from "@/components/rings";
-import { StripedPattern } from "@/components/strips";
+import Header from "@/components/header";
+import LinksTable, { type LinkItem } from "@/components/links-table";
+import Loader from "@/components/loader";
+import { Mascot, SpeechBubble } from "@/components/mascot";
 import { authClient } from "@/lib/auth-client";
+import {
+	aliasProblem,
+	copyText,
+	errorMessage,
+	normalizeUrl,
+	prettyShortLink,
+	shortLink,
+	timeAgo,
+} from "@/lib/links";
 import { orpc } from "@/lib/orpc-client";
+import { cn } from "@/lib/utils";
 
 export default function DashboardPage() {
+	const router = useRouter();
 	const { data: session, isPending } = authClient.useSession();
-	const containerRef = useRef<HTMLDivElement>(null);
-	const [isCreateOpen, setIsCreateOpen] = useState(false);
-	const [isCreating, setIsCreating] = useState(false);
-	const [createdShortUrl, setCreatedShortUrl] = useState<string | null>(null);
+	const [links, setLinks] = useState<LinkItem[]>([]);
+	const [loading, setLoading] = useState(true);
+	const [highlight, setHighlight] = useState<string | null>(null);
 
-	useGSAP(
-		() => {
-			gsap.from(".dash-card", {
-				y: 40,
-				opacity: 0,
-				duration: 0.8,
-				stagger: 0.1,
-				ease: "power4.out",
-			});
-		},
-		{ scope: containerRef },
-	);
+	useEffect(() => {
+		if (!isPending && !session?.user) router.replace("/login");
+	}, [isPending, session, router]);
 
-	if (isPending)
-		return (
-			<div className="flex min-h-screen items-center justify-center bg-background">
-				<div className="h-8 w-8 animate-spin rounded-full border-4 border-white/30 border-t-white" />
-			</div>
-		);
-
-	if (!session?.user) {
-		redirect("/login");
-		return null;
-	}
-
-	const onCreateLink = async (e: FormEvent<HTMLFormElement>) => {
-		e.preventDefault();
-		if (isCreating) return;
-		const form = new FormData(e.currentTarget);
-		const originalUrl = String(form.get("url") || "").trim();
-		const slugRaw = String(form.get("slug") || "").trim();
-		const slug = slugRaw ? slugRaw : undefined;
-		if (!originalUrl) return;
-
-		setIsCreating(true);
+	const fetchLinks = useCallback(async () => {
 		try {
-			const res = await orpc.createUrl({ originalUrl, slug });
-			const shortUrl = res.url.shortUrl;
-			if (!shortUrl) throw new Error("Short URL not found");
-			setCreatedShortUrl(shortUrl);
-			toast.success("Link created");
-			e.currentTarget.reset();
+			const res = await orpc.listUrls({ limit: 200, offset: 0 });
+			const rows = Array.isArray(res?.urls) ? res.urls : [];
+			const mapped: LinkItem[] = rows
+				.map((u) => ({
+					id: u.id,
+					shortUrl: u.shortUrl,
+					destinationUrl: u.destinationUrl,
+					createdAt: new Date(u.createdAt).toISOString(),
+				}))
+				.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+			setLinks(mapped);
 		} catch (err) {
-			console.error("[Dashboard] create link error:", err);
-			toast.error("Failed to create link");
+			console.error("[Dashboard] fetch error:", err);
+			toast.error("Couldn't load your links. Retrying when something changes.");
 		} finally {
-			setIsCreating(false);
+			setLoading(false);
+		}
+	}, []);
+
+	useEffect(() => {
+		if (!session?.user) return;
+		const controller = new AbortController();
+		fetchLinks();
+		(async () => {
+			try {
+				const generator = await orpc.onUrls(undefined, {
+					signal: controller.signal,
+				});
+				for await (const evt of generator as AsyncIterable<{ type?: string }>) {
+					if (evt?.type === "subscription_ready") continue;
+					await fetchLinks();
+				}
+			} catch (err) {
+				if (!controller.signal.aborted)
+					console.error("[Dashboard] subscription error:", err);
+			}
+		})();
+		return () => controller.abort();
+	}, [session?.user, fetchLinks]);
+
+	const stats = useMemo(() => {
+		const weekAgo = Date.now() - 7 * 86400_000;
+		const thisWeek = links.filter(
+			(l) => new Date(l.createdAt).getTime() > weekAgo,
+		).length;
+		const hosts = new Map<string, number>();
+		for (const l of links) {
+			try {
+				const h = new URL(l.destinationUrl).hostname.replace(/^www\./, "");
+				hosts.set(h, (hosts.get(h) ?? 0) + 1);
+			} catch {}
+		}
+		const topHost = [...hosts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0];
+		return {
+			total: links.length,
+			thisWeek,
+			topHost,
+			last: links[0]?.createdAt,
+		};
+	}, [links]);
+
+	if (isPending || !session?.user)
+		return <Loader fullScreen label="Opening your links…" />;
+
+	const firstName = session.user.name?.split(" ")[0] || "there";
+
+	return (
+		<div className="min-h-dvh">
+			<Header />
+			<main className="mx-auto max-w-5xl space-y-8 px-4 pt-6 pb-20 sm:px-6 sm:pt-10">
+				<div className="flex items-end gap-4">
+					<Mascot mood="happy" wave className="w-20 shrink-0 sm:w-24" />
+					<div className="min-w-0 pb-2">
+						<h1 className="font-display font-semibold text-[30px] leading-tight tracking-tight sm:text-[36px]">
+							Hey {firstName}!
+						</h1>
+						<p className="text-[15px] text-muted-foreground">
+							{loading
+								? "Fetching your links…"
+								: stats.total === 0
+									? "Let's make your first short link."
+									: `You have ${stats.total} link${stats.total === 1 ? "" : "s"}. ${stats.thisWeek} made this week.`}
+						</p>
+					</div>
+				</div>
+
+				<QuickCreate
+					onCreated={(slug) => {
+						setHighlight(slug);
+						fetchLinks();
+					}}
+				/>
+
+				{!loading && stats.total > 0 && (
+					<dl className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+						<Stat label="Total links" value={String(stats.total)} />
+						<Stat label="Made this week" value={String(stats.thisWeek)} />
+						<Stat
+							className="col-span-2 sm:col-span-1"
+							label="Most linked site"
+							value={stats.topHost ?? "—"}
+							hint={stats.last ? `Last link ${timeAgo(stats.last)}` : undefined}
+						/>
+					</dl>
+				)}
+
+				<LinksTable links={links} loading={loading} highlight={highlight} />
+			</main>
+		</div>
+	);
+}
+
+function Stat({
+	label,
+	value,
+	hint,
+	className,
+}: {
+	label: string;
+	value: string;
+	hint?: string;
+	className?: string;
+}) {
+	return (
+		<div className={cn("surface rounded-[20px] bg-card px-5 py-4", className)}>
+			<dt className="text-[13px] text-muted-foreground">{label}</dt>
+			<dd className="mt-1 truncate font-display font-semibold text-[26px] tabular-nums tracking-tight">
+				{value}
+			</dd>
+			{hint && <dd className="text-[13px] text-muted-foreground">{hint}</dd>}
+		</div>
+	);
+}
+
+function QuickCreate({ onCreated }: { onCreated: (slug: string) => void }) {
+	const [url, setUrl] = useState("");
+	const [alias, setAlias] = useState("");
+	const [showAlias, setShowAlias] = useState(false);
+	const [busy, setBusy] = useState(false);
+	const [error, setError] = useState<string | null>(null);
+	const inputRef = useRef<HTMLInputElement>(null);
+
+	const normalized = normalizeUrl(url);
+	const aliasErr = aliasProblem(alias.trim());
+
+	const submit = async (e: React.FormEvent) => {
+		e.preventDefault();
+		setError(null);
+		if (!normalized) {
+			setError(
+				url
+					? "That doesn't look like a link. Try example.com/page."
+					: "Paste a link first.",
+			);
+			inputRef.current?.focus();
+			return;
+		}
+		if (showAlias && alias && aliasErr) {
+			setError(aliasErr);
+			return;
+		}
+		setBusy(true);
+		try {
+			const res = await orpc.createUrl({
+				originalUrl: normalized,
+				slug: showAlias && alias ? alias.trim() : undefined,
+			});
+			const slug = res.url?.shortUrl;
+			if (!slug) throw new Error("Server didn't return a short link.");
+			const copied = await copyText(shortLink(slug));
+			toast.success(
+				copied
+					? `${prettyShortLink(slug)} copied to clipboard`
+					: `${prettyShortLink(slug)} is ready`,
+				{
+					action: copied
+						? undefined
+						: { label: "Copy", onClick: () => copyText(shortLink(slug)) },
+				},
+			);
+			setUrl("");
+			setAlias("");
+			onCreated(slug);
+			inputRef.current?.focus();
+		} catch (err) {
+			setError(errorMessage(err));
+		} finally {
+			setBusy(false);
 		}
 	};
 
 	return (
-		<div
-			ref={containerRef}
-			className="relative min-h-screen bg-background px-4 pt-24 pb-16 md:pt-40 md:pb-20 font-geist-sans selection:bg-primary/20 selection:text-primary before:absolute before:top-0 before:left-0 before:z-10 before:h-full before:w-full before:pointer-events-none before:opacity-[0.02] before:content-[''] before:bg-[url('https://www.ui-layouts.com/noise.gif')] md:px-8"
-		>
-			<StripedPattern className="text-white/10" />
-			<div className="absolute inset-0">
-				<MagicRings
-					color="#A855F7"
-					colorTwo="#6366F1"
-					ringCount={3}
-					speed={1}
-					attenuation={10}
-					lineThickness={2}
-					baseRadius={0.65}
-					radiusStep={0.1}
-					scaleRate={0.1}
-					opacity={1}
-					blur={0}
-					noiseAmount={0.1}
-					rotation={0}
-					ringGap={1.5}
-					fadeIn={0.7}
-					fadeOut={0.5}
-					followMouse={false}
-					mouseInfluence={0}
-					hoverScale={1}
-					parallax={0}
-					clickBurst={false}
-				/>
-			</div>
-
-			<div className="relative z-20 mx-auto max-w-7xl space-y-10 md:space-y-16">
-				<header className="dash-card flex flex-col gap-8 md:flex-row md:items-end md:justify-between">
-					<div className="space-y-2">
-						<h1 className="font-outfit text-4xl leading-none sm:text-5xl tracking-tight text-white font-light md:text-7xl">Dashboard</h1>
-						<p className="text-lg font-light text-white/55">
-							Welcome, <span className="text-white/90">{session.user.name}</span>.
-						</p>
-					</div>
-					<Button
-						size="lg"
-						onClick={() => {
-							setCreatedShortUrl(null);
-							setIsCreateOpen(true);
+		<div className="relative">
+			<form onSubmit={submit} noValidate>
+				<label htmlFor="quick-url" className="sr-only">
+					Long link
+				</label>
+				<div
+					className={cn(
+						"surface-raised flex h-16 items-center gap-2 rounded-[24px] bg-card ps-5 pe-2 transition-[box-shadow] focus-within:ring-4",
+						error && !normalized
+							? "ring-2 ring-destructive/40 focus-within:ring-destructive/25"
+							: "focus-within:ring-brand/25",
+					)}
+				>
+					<Link2
+						size={20}
+						strokeWidth={1.5}
+						absoluteStrokeWidth
+						className="hidden shrink-0 text-muted-foreground sm:block"
+					/>
+					<input
+						ref={inputRef}
+						id="quick-url"
+						type="text"
+						inputMode="url"
+						autoCapitalize="off"
+						autoCorrect="off"
+						spellCheck={false}
+						value={url}
+						onChange={(e) => {
+							setUrl(e.target.value);
+							setError(null);
 						}}
-						className="h-14 rounded-full border border-white/10 bg-white px-8 text-sm font-medium text-black shadow-none transition-all hover:bg-white/90"
+						placeholder="Paste a long link…"
+						className="h-full min-w-0 flex-1 bg-transparent text-[16px] outline-none placeholder:text-muted-foreground/70"
+					/>
+					<button
+						type="button"
+						onClick={() => setShowAlias((s) => !s)}
+						aria-expanded={showAlias}
+						aria-label="Custom ending"
+						title="Custom ending"
+						className={cn(
+							"flex size-10 shrink-0 items-center justify-center rounded-full transition-colors hover:bg-accent",
+							showAlias
+								? "bg-brand-soft text-brand-foreground"
+								: "text-muted-foreground",
+						)}
 					>
-						<Plus className="mr-3 h-5 w-5" />
-						Create Link
-					</Button>
-				</header>
-
-				<div className="grid grid-cols-1 gap-6 md:grid-cols-3">
-					{[
-						{ label: "Total Engagement", value: "24.5k", icon: MousePointerClick, trend: "+12.4%", color: "text-blue-400" },
-						{ label: "Active Assets", value: "142", icon: Link2, trend: "+3", color: "text-violet-300" },
-						{ label: "CTR average", value: "3.2%", icon: TrendingUp, trend: "+0.4%", color: "text-emerald-300" },
-					].map((stat) => (
-						<Card key={stat.label} className="dash-card relative overflow-hidden border border-white/10 bg-black/55 shadow-[0_30px_100px_-45px_rgba(0,0,0,0.95)] backdrop-blur-3xl py-0">
-							<div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_top,rgba(255,255,255,0.08),transparent_45%)]" />
-							<div className="pointer-events-none absolute inset-0 ring-1 ring-inset ring-white/[0.04]" />
-							<CardContent className="relative space-y-8 p-8">
-								<div className="flex items-center justify-between">
-									<div className="flex h-12 w-12 items-center justify-center rounded-xl border border-white/10 bg-white/[0.04]">
-										<stat.icon className={`h-6 w-6 ${stat.color}`} />
-									</div>
-									<div className="flex items-center gap-1.5 rounded-full border border-emerald-400/20 bg-emerald-400/10 px-3 py-1 text-xs font-medium text-emerald-300">
-										<TrendingUp className="h-3 w-3" />
-										{stat.trend}
-									</div>
-								</div>
-								<div className="space-y-1">
-									<div className="font-outfit text-sm font-medium uppercase tracking-widest text-white/45">{stat.label}</div>
-									<div className="font-outfit text-5xl font-light tracking-tight text-white tabular-nums">{stat.value}</div>
-								</div>
-							</CardContent>
-						</Card>
-					))}
-				</div>
-
-				<div className="dash-card">
-					<div className="mb-8 flex items-center gap-3">
-						<Layers className="h-6 w-6 text-white/75" />
-						<h2 className="font-outfit text-3xl font-light tracking-tight text-white">Your Assets</h2>
-					</div>
-					<LinksTable baseUrl={process.env.NEXT_PUBLIC_BASE_URL} />
-				</div>
-			</div>
-
-			<Dialog open={isCreateOpen} onOpenChange={setIsCreateOpen}>
-				<DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto border border-white/10 bg-black/55 p-0 shadow-[0_40px_120px_-40px_rgba(0,0,0,0.9)] backdrop-blur-3xl sm:max-w-[520px]">
-					<div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_top,rgba(255,255,255,0.08),transparent_45%)]" />
-					<div className="pointer-events-none absolute inset-0 ring-1 ring-inset ring-white/[0.04]" />
-					<div className="relative p-6 sm:p-8 md:p-10">
-						<DialogHeader className="text-left">
-							<DialogTitle className="text-3xl font-light tracking-tight text-white">Create Link</DialogTitle>
-							<DialogDescription className="pt-2 text-sm font-light text-white/45">
-								Add a destination URL and optional custom slug.
-							</DialogDescription>
-						</DialogHeader>
-
-						<form onSubmit={onCreateLink} className="mt-6 space-y-4">
-							<Input
-								name="url"
-								type="url"
-								required
-								placeholder="https://example.com/very-long-url"
-								className="h-12 border-white/10 bg-white/[0.03] text-white placeholder:text-white/35 focus-visible:ring-0"
+						<Sparkles size={16} strokeWidth={1.5} absoluteStrokeWidth />
+					</button>
+					<button
+						type="submit"
+						disabled={busy}
+						className="flex h-12 shrink-0 items-center justify-center gap-2 rounded-[16px] bg-brand ps-5 pe-4 font-display font-semibold text-[16px] text-brand-foreground outline-none transition-[background-color,transform] hover:bg-brand-strong focus-visible:ring-4 focus-visible:ring-brand/30 active:scale-[0.98] disabled:opacity-70"
+					>
+						{busy ? (
+							<Loader2
+								size={18}
+								strokeWidth={2.5}
+								absoluteStrokeWidth
+								className="animate-spin"
 							/>
-							<Input
-								name="slug"
-								placeholder="custom-slug (optional)"
-								className="h-12 border-white/10 bg-white/[0.03] text-white placeholder:text-white/35 focus-visible:ring-0"
-							/>
-
-							{createdShortUrl && (
-								<div className="break-all rounded-xl border border-white/10 bg-white/[0.03] p-3 text-sm text-white/80">
-									Created: {process.env.NEXT_PUBLIC_BASE_URL}/{createdShortUrl}
+						) : (
+							<>
+								Shorten
+								<ArrowRight
+									size={18}
+									strokeWidth={2.5}
+									absoluteStrokeWidth
+									className="hidden sm:block"
+								/>
+							</>
+						)}
+					</button>
+				</div>
+				<AnimatePresence initial={false}>
+					{showAlias && (
+						<motion.div
+							initial={{ height: 0, opacity: 0 }}
+							animate={{ height: "auto", opacity: 1 }}
+							exit={{ height: 0, opacity: 0 }}
+							transition={{ duration: 0.2 }}
+							className="overflow-hidden"
+						>
+							<div className="pt-2">
+								<div className="flex h-12 items-center rounded-[16px] border border-input bg-card ps-4 pe-2 focus-within:border-brand focus-within:ring-4 focus-within:ring-brand/20">
+									<span className="shrink-0 text-[15px] text-muted-foreground">
+										{prettyShortLink("")}
+									</span>
+									<label htmlFor="quick-alias" className="sr-only">
+										Custom alias
+									</label>
+									<input
+										id="quick-alias"
+										value={alias}
+										onChange={(e) =>
+											setAlias(e.target.value.replace(/\s/g, "-"))
+										}
+										placeholder="your-alias"
+										maxLength={50}
+										autoCapitalize="off"
+										spellCheck={false}
+										className="h-full min-w-0 flex-1 bg-transparent font-medium text-[15px] outline-none placeholder:font-normal placeholder:text-muted-foreground/60"
+									/>
 								</div>
-							)}
-
-							<Button
-								type="submit"
-								disabled={isCreating}
-								className="h-12 w-full rounded-full border border-white/10 bg-white font-medium text-black hover:bg-white/90"
-							>
-								{isCreating ? "Creating..." : "Create Link"}
-							</Button>
-						</form>
-					</div>
-				</DialogContent>
-			</Dialog>
+							</div>
+						</motion.div>
+					)}
+				</AnimatePresence>
+			</form>
+			<AnimatePresence>
+				{error && (
+					<motion.div
+						initial={{ opacity: 0, y: -4 }}
+						animate={{ opacity: 1, y: 0 }}
+						exit={{ opacity: 0 }}
+						className="mt-3 flex items-center gap-2"
+					>
+						<Mascot mood="confused" className="w-10 shrink-0" />
+						<SpeechBubble messageKey={error}>{error}</SpeechBubble>
+					</motion.div>
+				)}
+			</AnimatePresence>
 		</div>
 	);
 }

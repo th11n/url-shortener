@@ -38,18 +38,18 @@ import { toast } from "sonner";
 import { analyticsOrpc } from "@/lib/orpc-client";
 
 const CHART = {
-	primary: "hsl(var(--primary))",
-	mutedFg: "hsl(var(--muted-foreground))",
-	border: "hsl(var(--border))",
-	card: "hsl(var(--card))",
+	primary: "var(--primary)",
+	mutedFg: "var(--muted-foreground)",
+	border: "var(--border)",
+	card: "var(--card)",
 };
 
 const DEVICE_COLORS: Record<string, string> = {
-	desktop: "hsl(var(--chart-1, var(--primary)))",
-	mobile: "hsl(var(--chart-2, 142 71% 45%))",
-	tablet: "hsl(var(--chart-3, 38 92% 50%))",
-	bot: "hsl(var(--destructive))",
-	unknown: "hsl(var(--muted-foreground))",
+	desktop: "var(--chart-1)",
+	mobile: "var(--chart-2)",
+	tablet: "var(--chart-3)",
+	bot: "var(--destructive)",
+	unknown: "var(--muted-foreground)",
 };
 
 interface AnalyticsData {

@@ -1,70 +1,79 @@
 "use client";
 
-import { useParams, useRouter } from "next/navigation";
-import { useEffect } from "react";
-import MagicRings from "@/components/rings";
-import { StripedPattern } from "@/components/strips";
-import Loader from "@/components/loader";
+import Link from "next/link";
+import { useParams } from "next/navigation";
+import { useEffect, useState } from "react";
+import { Mascot, SpeechBubble } from "@/components/mascot";
 import { orpc } from "@/lib/orpc-client";
 
-export default function Page() {
+export default function RedirectPage() {
 	const { slug } = useParams<{ slug: string }>();
-	const router = useRouter();
+	const [state, setState] = useState<"going" | "missing" | "error">("going");
 
 	useEffect(() => {
 		if (!slug) return;
+		let cancelled = false;
 
-		const run = async () => {
-			fetch(`${process.env.NEXT_PUBLIC_ANALYTICS_URL}/track/${slug}`, {
-				method: "POST",
-				keepalive: true,
-				credentials: "include",
-			}).catch(() => {});
+		fetch(`${process.env.NEXT_PUBLIC_ANALYTICS_URL}/track/${slug}`, {
+			method: "POST",
+			keepalive: true,
+			credentials: "include",
+		}).catch(() => {});
 
-			const destination = await orpc.getUrl({ slug });
+		orpc
+			.getUrl({ slug })
+			.then((destination) => {
+				if (cancelled) return;
+				if (typeof destination !== "string" || !destination)
+					return setState("missing");
+				window.location.replace(destination);
+			})
+			.catch(
+				() => !cancelled && setState(slug.length < 3 ? "missing" : "error"),
+			);
 
-			if (typeof destination !== "string" || destination.length === 0) {
-				router.replace("/");
-				return;
-			}
-
-			window.location.replace(destination);
+		return () => {
+			cancelled = true;
 		};
+	}, [slug]);
 
-		run();
-	}, [slug, router]);
+	const copy = {
+		going: { mood: "excited" as const, text: "Hold tight, taking you there…" },
+		missing: {
+			mood: "sad" as const,
+			text: "Hmm, I can't find this link. It may have a typo, or it was never made.",
+		},
+		error: {
+			mood: "confused" as const,
+			text: "Something went wrong on my side. Give it another try in a moment.",
+		},
+	}[state];
 
 	return (
-		<div className="relative min-h-screen bg-background selection:bg-primary/20 selection:text-primary before:absolute before:top-0 before:left-0 before:z-10 before:h-full before:w-full before:pointer-events-none before:opacity-[0.02] before:content-[''] before:bg-[url('https://www.ui-layouts.com/noise.gif')]">
-			<StripedPattern className="text-white/10" />
-			<div className="absolute inset-0">
-				<MagicRings
-					color="#A855F7"
-					colorTwo="#6366F1"
-					ringCount={3}
-					speed={1}
-					attenuation={10}
-					lineThickness={2}
-					baseRadius={0.65}
-					radiusStep={0.1}
-					scaleRate={0.1}
-					opacity={1}
-					blur={0}
-					noiseAmount={0.1}
-					rotation={0}
-					ringGap={1.5}
-					fadeIn={0.7}
-					fadeOut={0.5}
-					followMouse={false}
-					mouseInfluence={0}
-					hoverScale={1}
-					parallax={0}
-					clickBurst={false}
-				/>
-			</div>
-			<div className="relative z-20">
-				<Loader fullScreen label="Redirecting..." />
-			</div>
-		</div>
+		<main className="flex min-h-dvh flex-col items-center justify-center gap-4 px-4 text-center">
+			<SpeechBubble messageKey={state} tail="bottom" className="max-w-sm">
+				{copy.text}
+			</SpeechBubble>
+			<Mascot mood={copy.mood} className="w-32" />
+			{state !== "going" && (
+				<div className="mt-2 flex gap-2">
+					{state === "error" && (
+						<button
+							type="button"
+							onClick={() => window.location.reload()}
+							className="surface surface-hover h-11 rounded-full bg-card px-5 font-medium text-sm"
+						>
+							Try again
+						</button>
+					)}
+					<Link
+						href="/"
+						className="flex h-11 items-center rounded-full bg-primary px-5 font-medium text-primary-foreground text-sm transition-colors hover:bg-primary/90"
+					>
+						Make a new short link
+					</Link>
+				</div>
+			)}
+		</main>
 	);
 }
