@@ -3,8 +3,8 @@ import { RPCLink } from "@orpc/client/fetch";
 import { createTanstackQueryUtils } from "@orpc/tanstack-query";
 import { QueryCache, QueryClient } from "@tanstack/react-query";
 import type { AppRouterClient } from "@url-shortener/api/routers/index";
-import { env } from "@url-shortener/env/web";
 import { toast } from "sonner";
+import { SERVER_ORIGIN } from "@/lib/origin";
 
 export const queryClient = new QueryClient({
 	queryCache: new QueryCache({
@@ -20,7 +20,7 @@ export const queryClient = new QueryClient({
 });
 
 export const link = new RPCLink({
-	url: `${env.NEXT_PUBLIC_SERVER_URL}/rpc/v1`,
+	url: `${SERVER_ORIGIN}/rpc/v1`,
 	fetch(url, options) {
 		return fetch(url, {
 			...options,

@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Mascot, SpeechBubble } from "@/components/mascot";
+import { ANALYTICS_ORIGIN } from "@/lib/origin";
 import { orpc } from "@/lib/orpc-client";
 
 export default function RedirectPage() {
@@ -14,7 +15,7 @@ export default function RedirectPage() {
 		if (!slug) return;
 		let cancelled = false;
 
-		fetch(`${process.env.NEXT_PUBLIC_ANALYTICS_URL}/track/${slug}`, {
+		fetch(`${ANALYTICS_ORIGIN}/track/${slug}`, {
 			method: "POST",
 			keepalive: true,
 			credentials: "include",

@@ -6,9 +6,9 @@ services:
     environment:
       NODE_ENV: production
       PORT: 3001
-      NEXT_PUBLIC_SERVER_URL: https://api.shortener.dominikkrakowiak.com/rpc/v1
+      NEXT_PUBLIC_SERVER_URL: https://api.shortener.dominikkrakowiak.com
       NEXT_PUBLIC_BASE_URL: https://shortener.dominikkrakowiak.com
-      NEXT_PUBLIC_ANALYTICS_URL: https://api.shortener.dominikkrakowiak.com
+      NEXT_PUBLIC_ANALYTICS_URL: https://analytics.shortener.dominikkrakowiak.com
     depends_on:
       - server
       - analytics

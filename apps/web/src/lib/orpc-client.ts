@@ -3,9 +3,10 @@ import { RPCLink } from "@orpc/client/fetch";
 import type { RouterClient } from "@orpc/server";
 import type { appRouter } from "@url-shortener/api/routers/v1/index";
 import type { AnalyticsRouter } from "analytics";
+import { ANALYTICS_ORIGIN, SERVER_ORIGIN } from "@/lib/origin";
 
 const link = new RPCLink({
-	url: `${process.env.NEXT_PUBLIC_SERVER_URL || "http://localhost:3000"}/rpc/v1`,
+	url: `${SERVER_ORIGIN}/rpc/v1`,
 	fetch: (url, init) =>
 		fetch(url, {
 			...init,
@@ -16,7 +17,7 @@ const link = new RPCLink({
 export const orpc: RouterClient<typeof appRouter> = createORPCClient(link);
 
 const analyticsLink = new RPCLink({
-	url: `${process.env.NEXT_PUBLIC_ANALYTICS_URL || "http://localhost:3002"}/rpc/v1`,
+	url: `${ANALYTICS_ORIGIN}/rpc/v1`,
 	fetch: (url, init) =>
 		fetch(url, {
 			...init,
