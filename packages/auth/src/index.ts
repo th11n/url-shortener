@@ -15,6 +15,9 @@ export const auth = betterAuth({
 		enabled: true,
 	},
 	advanced: {
+		// New name so stale host-only cookies from before cross-subdomain cookies are ignored
+		// instead of shadowing the new one (which caused an instant logout after signing in).
+		cookiePrefix: "snip",
 		// API and analytics live on sibling subdomains; share the session cookie between them.
 		...(env.AUTH_COOKIE_DOMAIN && {
 			crossSubDomainCookies: { enabled: true, domain: env.AUTH_COOKIE_DOMAIN },
