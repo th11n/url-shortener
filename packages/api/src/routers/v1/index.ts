@@ -1,9 +1,10 @@
+import { createHash, randomBytes } from "node:crypto";
 import type { RouterClient } from "@orpc/server";
 import { ORPCError, os } from "@orpc/server";
 import { db } from "@url-shortener/db";
 import { urls } from "@url-shortener/db/schema/urls";
 import { env } from "@url-shortener/env/server";
-import { eq, sql } from "drizzle-orm";
+import { and, eq, gt, isNull, sql } from "drizzle-orm";
 import { Client } from "pg";
 import { z } from "zod";
 import type { Context } from "../../context";
@@ -27,6 +28,55 @@ const requireAuth = o.middleware(async ({ context, next }) => {
 
 export const protectedProcedure = publicProcedure.use(requireAuth);
 
+const SLUG_PATTERN = /^[a-zA-Z0-9_-]+$/;
+/** Top-level paths the web app owns; a short link must never shadow them. */
+const RESERVED_SLUGS = new Set([
+	"dashboard",
+	"login",
+	"signup",
+	"logout",
+	"api",
+	"rpc",
+	"stats",
+	"admin",
+	"settings",
+	"_next",
+]);
+const SLUG_ALPHABET = "abcdefghijkmnpqrstuvwxyz23456789";
+const CLAIM_WINDOW_MS = 1000 * 60 * 60 * 24 * 7;
+
+function randomSlug(length = 7) {
+	const bytes = randomBytes(length);
+	let out = "";
+	for (const b of bytes) out += SLUG_ALPHABET[b % SLUG_ALPHABET.length];
+	return out;
+}
+
+function sha256(value: string) {
+	return createHash("sha256").update(value).digest("hex");
+}
+
+type PublicUrl = Omit<typeof urls.$inferSelect, "claimTokenHash">;
+
+function publicUrl({
+	claimTokenHash: _secret,
+	...rest
+}: typeof urls.$inferSelect): PublicUrl {
+	return rest;
+}
+
+async function notifyUserUrlsChanged(
+	userId: string,
+	event: Record<string, unknown>,
+) {
+	const keys = await redis.keys(`user:${userId}:urls:*`);
+	if (keys.length > 0) await redis.del(...keys);
+	const payload = JSON.stringify({ ...event, at: Date.now() });
+	await db.execute(
+		sql`select pg_notify(${urlsChannelForUser(userId)}, ${payload})`,
+	);
+}
+
 export const appRouter = o.router({
 	healthCheck: publicProcedure.handler(() => {
 		return "OK";
@@ -40,52 +90,118 @@ export const appRouter = o.router({
 	createUrl: publicProcedure
 		.input(
 			z.object({
-				originalUrl: z.string().url(),
-				slug: z.string().min(3).max(50).optional(),
+				originalUrl: z.string().url().max(4096),
+				slug: z
+					.string()
+					.min(3, "Custom endings need at least 3 characters.")
+					.max(50, "Custom endings can be 50 characters max.")
+					.regex(SLUG_PATTERN, "Use only letters, numbers, - and _.")
+					.optional(),
 			}),
 		)
 		.handler(async ({ input, context }) => {
-			const slug = input.slug ?? Math.random().toString(36).slice(2, 8);
+			const userId = context.session?.user?.id;
 
-			const isUser = context.session?.user !== undefined;
-
-			const url = await db
-				.insert(urls)
-				.values({
-					shortUrl: slug,
-					destinationUrl: input.originalUrl,
-					...(isUser && { userId: context.session?.user.id }),
-				})
-				.returning();
-
-			await redis.set(`url:${slug}`, input.originalUrl, "EX", 60 * 60);
-
-			if (isUser) {
-				const userId = context.session!.user.id;
-				const channel = urlsChannelForUser(userId);
-
-				const cachePattern = `user:${userId}:urls:*`;
-				const keys = await redis.keys(cachePattern);
-				if (keys.length > 0) {
-					console.log(
-						`[createUrl:V3] Invalidating ${keys.length} keys for ${userId}`,
-					);
-					await redis.del(...keys);
-				}
-
-				const payload = JSON.stringify({
-					type: "url_created",
-					url: url[0],
-					at: Date.now(),
+			if (input.slug && !userId) {
+				throw new ORPCError("UNAUTHORIZED", {
+					message:
+						"Custom endings are for free accounts. Sign up to pick your own.",
 				});
-
-				await db.execute(sql`select pg_notify(${channel}, ${payload})`);
-				console.log(`[createUrl:V3] Notified channel ${channel}`);
+			}
+			if (input.slug && RESERVED_SLUGS.has(input.slug.toLowerCase())) {
+				throw new ORPCError("CONFLICT", {
+					message: "That ending is reserved. Try another one.",
+				});
 			}
 
-			return {
-				url: url[0],
-			};
+			// Anonymous creators get a one-time secret; only its hash is stored.
+			const claimToken = userId
+				? undefined
+				: randomBytes(24).toString("base64url");
+
+			let created: typeof urls.$inferSelect | undefined;
+			for (let attempt = 0; attempt < 5 && !created; attempt++) {
+				const slug = input.slug ?? randomSlug();
+				const rows = await db
+					.insert(urls)
+					.values({
+						shortUrl: slug,
+						destinationUrl: input.originalUrl,
+						userId,
+						claimTokenHash: claimToken ? sha256(claimToken) : null,
+					})
+					.onConflictDoNothing({ target: urls.shortUrl })
+					.returning();
+				created = rows[0];
+				if (!created && input.slug) {
+					throw new ORPCError("CONFLICT", {
+						message: "That ending is already taken. Try another one.",
+					});
+				}
+			}
+			if (!created)
+				throw new ORPCError("INTERNAL_SERVER_ERROR", {
+					message: "Couldn't create a link. Please try again.",
+				});
+
+			await redis.set(
+				`url:${created.shortUrl}`,
+				input.originalUrl,
+				"EX",
+				60 * 60,
+			);
+
+			if (userId)
+				await notifyUserUrlsChanged(userId, {
+					type: "url_created",
+					url: publicUrl(created),
+				});
+
+			return { url: publicUrl(created), claimToken };
+		}),
+
+	/** Moves links made while logged out into the caller's account. Requires the secret handed out at creation. */
+	claimUrls: protectedProcedure
+		.input(
+			z.object({
+				items: z
+					.array(
+						z.object({
+							slug: z.string().min(1).max(50),
+							token: z.string().min(16).max(128),
+						}),
+					)
+					.max(20),
+			}),
+		)
+		.handler(async ({ input, context }) => {
+			const userId = context.session!.user.id;
+			const since = new Date(Date.now() - CLAIM_WINDOW_MS);
+			const claimed: string[] = [];
+
+			for (const item of input.items) {
+				const rows = await db
+					.update(urls)
+					.set({ userId, claimTokenHash: null })
+					.where(
+						and(
+							eq(urls.shortUrl, item.slug),
+							isNull(urls.userId),
+							eq(urls.claimTokenHash, sha256(item.token)),
+							gt(urls.createdAt, since),
+						),
+					)
+					.returning({ shortUrl: urls.shortUrl });
+				if (rows[0]) claimed.push(rows[0].shortUrl);
+			}
+
+			if (claimed.length)
+				await notifyUserUrlsChanged(userId, {
+					type: "url_claimed",
+					slugs: claimed,
+				});
+
+			return { claimed };
 		}),
 
 	getUrl: publicProcedure
@@ -139,7 +255,7 @@ export const appRouter = o.router({
 			} else if (cached) {
 				try {
 					console.log(`[listUrls:V3] Returning from cache for ${userId}`);
-					return JSON.parse(cached) as { urls: (typeof urls.$inferSelect)[] };
+					return JSON.parse(cached) as { urls: PublicUrl[] };
 				} catch (e) {
 					await redis.del(cacheKey);
 				}
@@ -153,7 +269,7 @@ export const appRouter = o.router({
 				.limit(input.limit)
 				.offset(input.offset);
 
-			const payload = { urls: rows };
+			const payload = { urls: rows.map(publicUrl) };
 
 			const stringified = JSON.stringify(payload);
 			if (!stringified.includes("[object Object]")) {

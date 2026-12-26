@@ -153,8 +153,9 @@ export const analyticsRouter = o.router({
 				.orderBy(desc(linkClicks.ts))
 				.limit(50);
 
+			const { claimTokenHash: _secret, ...publicLink } = link;
 			return {
-				link,
+				link: publicLink,
 				metrics: {
 					totalClicks,
 					uniqueVisitors,
