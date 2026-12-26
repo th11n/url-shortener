@@ -1,6 +1,6 @@
 import { db } from "@url-shortener/db";
 import * as schema from "@url-shortener/db/schema/auth";
-import { corsOrigins } from "@url-shortener/env/server";
+import { corsOrigins, env } from "@url-shortener/env/server";
 import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 
@@ -15,6 +15,10 @@ export const auth = betterAuth({
 		enabled: true,
 	},
 	advanced: {
+		// API and analytics live on sibling subdomains; share the session cookie between them.
+		...(env.AUTH_COOKIE_DOMAIN && {
+			crossSubDomainCookies: { enabled: true, domain: env.AUTH_COOKIE_DOMAIN },
+		}),
 		defaultCookieAttributes: {
 			sameSite: "none",
 			secure: true,

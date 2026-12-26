@@ -22,6 +22,7 @@ services:
       DATABASE_URL: postgresql://postgres:password@postgres:5432/url-shortener
       CORS_ORIGIN: https://shortener.dominikkrakowiak.com
       BETTER_AUTH_URL: https://api.shortener.dominikkrakowiak.com
+      AUTH_COOKIE_DOMAIN: shortener.dominikkrakowiak.com
       BETTER_AUTH_SECRET: change_me_to_a_long_random_secret_min_32_chars
     depends_on:
       postgres:
@@ -36,6 +37,7 @@ services:
       DATABASE_URL: postgresql://postgres:password@postgres:5432/url-shortener
       CORS_ORIGIN: https://shortener.dominikkrakowiak.com
       BETTER_AUTH_URL: https://api.shortener.dominikkrakowiak.com
+      AUTH_COOKIE_DOMAIN: shortener.dominikkrakowiak.com
       BETTER_AUTH_SECRET: change_me_to_a_long_random_secret_min_32_chars
       RABBITMQ_URL: amqp://admin:admin@rabbitmq:5672
       RABBITMQ_CLICK_EXCHANGE: clicks
